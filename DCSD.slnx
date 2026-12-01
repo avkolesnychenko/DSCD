@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="DCSD/DCSD.csproj" />
+  <Project Path="DSCD.Tests/DSCD.Tests.csproj" Id="d0ef7e96-d472-4004-9669-ec9a207b479b" />
 </Solution>
