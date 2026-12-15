@@ -1,5 +1,6 @@
 using System.Globalization;
 using SessionDiplomacyApp.Enums;
+using SessionDiplomacyApp.Events;
 using SessionDiplomacyApp.Game;
 using SessionDiplomacyApp.Models;
 using static SessionDiplomacyApp.UI.ConsoleInput;
@@ -22,6 +23,21 @@ public class GameMode
         Console.WriteLine($"Сесія триває {GameSession.SessionDays} днів. Рятуйте студентів від відрахування, не збанкрутуйте і бережіть репутацію.");
         Console.WriteLine("Пункт «Правила гри» в меню пояснює все детально.");
 
+        _game.Notified += OnNotified;
+        try
+        {
+            PlayDays();
+        }
+        finally
+        {
+            _game.Notified -= OnNotified;
+        }
+
+        ShowSummary();
+    }
+
+    private void PlayDays()
+    {
         while (!_game.IsOver)
         {
             PrintStatus();
@@ -54,9 +70,9 @@ public class GameMode
                     break;
             }
         }
-
-        ShowSummary();
     }
+
+    private static void OnNotified(string message) => Console.WriteLine($"• {message}");
 
 
     private void PrintStatus()
@@ -68,8 +84,8 @@ public class GameMode
         Console.WriteLine($"Клієнтів: {_game.Department.Clients.Count}, у черзі: {_game.Queue.Count}, дипломатів: {_game.Department.Diplomats.Count}");
 
         List<string> urgent = _game.Department.Clients
-            .SelectMany(c => c.GetOpenDebts().Select(d => (Client: c, Debt: d)))
-            .Where(x => x.Debt.Deadline <= _game.Today)
+            .SelectMany(c => c.FindDebts(d => d.Status != DebtStatus.Closed && d.Deadline <= _game.Today)
+                .Select(d => (Client: c, Debt: d)))
             .Select(x => $"{x.Client.GetFullName()}: «{x.Debt.Subject}»")
             .ToList();
         if (urgent.Count > 0)
@@ -151,7 +167,7 @@ public class GameMode
             return;
         }
 
-        List<ExcuseDiplomat> ready = _game.Department.Diplomats.Where(d => d.Excuses.Any(e => !e.IsWornOut)).ToList();
+        List<ExcuseDiplomat> ready = _game.Department.Diplomats.Where(d => d.FindExcuses(e => !e.IsWornOut).Count > 0).ToList();
         ExcuseDiplomat? diplomat = Choose("Хто піде до деканату (лише дипломати з придатними відмазками):", ready, DescribeDiplomat);
         if (diplomat is null)
         {
@@ -177,13 +193,38 @@ public class GameMode
         Negotiation negotiation = _game.BeginNegotiation(diplomat, student, debts);
         Console.WriteLine($"Переговори #{negotiation.Id} почались. Гонорар у разі успіху: {GameSession.FeeFor(negotiation)} грн.");
 
+        negotiation.RoundCompleted += OnRoundCompleted;
+        try
+        {
+            PlayRounds(negotiation, diplomat);
+        }
+        finally
+        {
+            negotiation.RoundCompleted -= OnRoundCompleted;
+        }
+    }
+
+    private static void OnRoundCompleted(object? sender, NegotiationRoundEventArgs e)
+    {
+        if (e.Convinced)
+        {
+            PrintSuccess($"Сила {e.Power} > опір {e.Resistance}. Деканат переконано! «Хвости» продовжено на {Negotiation.ExtensionDays} днів.");
+        }
+        else
+        {
+            PrintWarning($"Сила {e.Power} ≤ опір {e.Resistance}. Деканат не повірив і став менш терплячим.");
+        }
+    }
+
+    private void PlayRounds(Negotiation negotiation, ExcuseDiplomat diplomat)
+    {
         while (negotiation.Status == NegotiationStatus.InProgress)
         {
             DeanOffice dean = _game.DeanOffice;
             Console.WriteLine();
             Console.WriteLine($"Раунд {negotiation.RoundsCount + 1}/{Negotiation.MaxRounds} · опір деканату {dean.ResistanceLevel} (терпіння {dean.Patience})");
 
-            List<Excuse> available = diplomat.Excuses.Where(e => !negotiation.UsedExcuses.Contains(e)).OrderDescending().ToList();
+            List<Excuse> available = diplomat.FindExcuses(e => !negotiation.UsedExcuses.Contains(e)).OrderDescending().ToList();
             Excuse? excuse = Choose("Яку відмазку подати (0 — відступити):", available,
                 e => $"{e.PrintToDisplay()} → сила {diplomat.CalculatePersuasionPower(e)}" +
                      (diplomat.CalculatePersuasionPower(e) > dean.ResistanceLevel ? "  ✓ має спрацювати" : string.Empty));
@@ -194,13 +235,10 @@ public class GameMode
                 return;
             }
 
-            int power = diplomat.CalculatePersuasionPower(excuse);
-            int resistance = dean.ResistanceLevel;
             bool convinced = _game.PlayRound(negotiation, excuse);
 
             if (convinced)
             {
-                PrintSuccess($"Сила {power} > опір {resistance}. Деканат переконано! «Хвости» продовжено на {Negotiation.ExtensionDays} днів.");
                 Console.WriteLine($"Гонорар +{GameSession.FeeFor(negotiation)} грн, репутація +{GameSession.ReputationForWin}.");
                 if (diplomat.IsEligibleForPromotion)
                 {
@@ -209,11 +247,7 @@ public class GameMode
             }
             else if (negotiation.Status == NegotiationStatus.Failed)
             {
-                PrintFailure($"Сила {power} ≤ опір {resistance}. Переговори провалено. Репутація −{GameSession.ReputationForLoss}.");
-            }
-            else
-            {
-                PrintWarning($"Сила {power} ≤ опір {resistance}. Деканат не повірив і став менш терплячим.");
+                PrintFailure($"Переговори провалено. Репутація −{GameSession.ReputationForLoss}.");
             }
         }
     }
@@ -248,9 +282,7 @@ public class GameMode
                             return;
                         }
 
-                        DiplomatRank before = diplomat.Rank;
                         _game.Promote(diplomat);
-                        PrintSuccess($"{diplomat.GetFullName()}: {before} → {diplomat.Rank}. Нова зарплата {GameSession.SalaryOf(diplomat.Rank)}/день.");
                     });
                     break;
                 case 2:
@@ -295,14 +327,8 @@ public class GameMode
             return;
         }
 
-        int day = _game.Day;
+        PrintHeader($"НІЧ ПІСЛЯ {_game.Day}-ГО ДНЯ");
         _game.EndDay();
-
-        PrintHeader($"НІЧ ПІСЛЯ {day}-ГО ДНЯ");
-        foreach (string line in _game.DayLog)
-        {
-            Console.WriteLine($"• {line}");
-        }
     }
 
     private void ShowSummary()

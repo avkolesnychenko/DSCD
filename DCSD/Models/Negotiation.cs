@@ -1,4 +1,5 @@
 ﻿using SessionDiplomacyApp.Enums;
+using SessionDiplomacyApp.Events;
 using SessionDiplomacyApp.Interfaces;
 
 namespace SessionDiplomacyApp.Models;
@@ -118,6 +119,9 @@ public class Negotiation : IPrintable
         Status = NegotiationStatus.InProgress;
     }
 
+    public event EventHandler<NegotiationRoundEventArgs>? RoundCompleted;
+
+    public event EventHandler? Finished;
 
     public bool PresentExcuse(Excuse excuse)
     {
@@ -139,6 +143,8 @@ public class Negotiation : IPrintable
         }
 
         IConvincing negotiator = Diplomat;
+        int power = negotiator.CalculatePersuasionPower(excuse);
+        int resistance = DeanOffice.ResistanceLevel;
         bool convinced = negotiator.TryConvince(DeanOffice, excuse);
 
         RoundsCount++;
@@ -153,18 +159,26 @@ public class Negotiation : IPrintable
 
             Diplomat.RegisterSuccess();
             Status = NegotiationStatus.Succeeded;
-            return true;
         }
-
-        DeanOffice.LosePatience(PatienceLossPerFailure);
-
-        if (RoundsCount >= MaxRounds || !DeanOffice.IsOpenForNegotiation)
+        else
         {
-            ReleaseDebts();
-            Status = NegotiationStatus.Failed;
+            DeanOffice.LosePatience(PatienceLossPerFailure);
+
+            if (RoundsCount >= MaxRounds || !DeanOffice.IsOpenForNegotiation)
+            {
+                ReleaseDebts();
+                Status = NegotiationStatus.Failed;
+            }
         }
 
-        return false;
+        RoundCompleted?.Invoke(this, new NegotiationRoundEventArgs(RoundsCount, excuse, power, resistance, convinced));
+
+        if (IsFinished)
+        {
+            Finished?.Invoke(this, EventArgs.Empty);
+        }
+
+        return convinced;
     }
 
     public void Cancel()
@@ -180,6 +194,7 @@ public class Negotiation : IPrintable
         }
 
         Status = NegotiationStatus.Cancelled;
+        Finished?.Invoke(this, EventArgs.Empty);
     }
 
     public int GetTotalSeverity() => _debts.Sum(d => d.GetSeverity());

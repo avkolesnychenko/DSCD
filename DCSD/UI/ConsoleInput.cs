@@ -147,6 +147,8 @@ public static class ConsoleInput
 
     public static void PrintFailure(string message) => WriteColored($"✘ {message}", ConsoleColor.Red);
 
+    public static void PrintEvent(string message) => WriteColored($"  ⚡ {message}", ConsoleColor.Cyan);
+
     public static string CleanMessage(Exception ex)
     {
         string message = ex.Message;

@@ -59,6 +59,8 @@ public class DeanOffice : IPrintable
 
     public IReadOnlyList<Student> RegisteredStudents => _registeredStudents.AsReadOnly();
 
+    public event EventHandler? PatienceExhausted;
+
     public bool RegisterStudent(Student student)
     {
         ArgumentNullException.ThrowIfNull(student);
@@ -80,7 +82,13 @@ public class DeanOffice : IPrintable
 
     public bool IsRegistered(Student student) => _registeredStudents.Contains(student);
 
-    public List<Student> GetDebtors() => _registeredStudents.Where(s => s.OpenDebtsCount > 0).ToList();
+    public List<Student> GetDebtors() => FindStudents(s => s.OpenDebtsCount > 0);
+
+    public List<Student> FindStudents(Func<Student, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return _registeredStudents.Where(predicate).ToList();
+    }
 
     public void LosePatience(int amount)
     {
@@ -89,7 +97,13 @@ public class DeanOffice : IPrintable
             throw new ArgumentOutOfRangeException(nameof(amount), amount, "Втрата терпіння має бути додатною.");
         }
 
+        bool wasOpen = IsOpenForNegotiation;
         Patience = Math.Max(0, Patience - amount);
+
+        if (wasOpen && !IsOpenForNegotiation)
+        {
+            PatienceExhausted?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void RestorePatience() => Patience = MaxPatience;
