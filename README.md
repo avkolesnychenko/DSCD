@@ -89,7 +89,7 @@
 
 ### Виправлення недоліків частини A
 
-- Назви рішення, проєктів і `InternalsVisibleTo` узгоджено: `SessionDiplomacyApp` / `SessionDiplomacyApp.Tests`.
+- Назви рішення, проєктів і `InternalsVisibleTo` узгоджено: `DCSD` / `DSCD.Tests`.
 - Закрито обхід інкапсуляції композиції: `Excuse.Text/Type`, `AcademicDebt.Subject/Type` і `ExcuseDiplomat.Id`
   тепер лише для читання; `Excuse.Use()` та методи зміни стану «хвоста» (`Extend`, `Close`, `MarkUnderNegotiation`)
   стали `internal`.
