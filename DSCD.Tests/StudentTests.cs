@@ -284,8 +284,70 @@ public class StudentTests
         string text = _student.PrintToDisplay();
 
         // Assert
-        StringAssert.Contains(text, "Колесниченко Андрій");
-        StringAssert.Contains(text, "621п");
-        StringAssert.Contains(text, "1");
+        StringAssert.Contains(text, "Студент Колесниченко Андрій");
+        StringAssert.Contains(text, "група 621п");
+        StringAssert.Contains(text, "відкритих «хвостів»: 1");
+        StringAssert.Contains(text, "ООП [Lab]");
+    }
+
+    [TestMethod]
+    public void Constructor_WithCharisma_SetsCharisma()
+    {
+        // Act
+        Student student = new("Ігор", "Балакучий", "621п", 2, 55);
+
+        // Assert
+        Assert.AreEqual(55, student.Charisma);
+    }
+
+    [TestMethod]
+    public void GetOpenDebts_SortedByNearestDeadline()
+    {
+        // Arrange
+        _student.AddDebt("Фізика", DebtType.Exam, TestData.Deadline.AddDays(5));
+        _student.AddDebt("ООП", DebtType.Lab, TestData.Deadline);
+
+        // Act
+        List<AcademicDebt> open = _student.GetOpenDebts();
+
+        // Assert
+        Assert.AreEqual("ООП", open[0].Subject);
+        Assert.AreEqual("Фізика", open[1].Subject);
+    }
+
+    [TestMethod]
+    public void CloseDebt_UnderNegotiation_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        AcademicDebt debt = _student.AddDebt("ООП", DebtType.Lab, TestData.Deadline);
+        debt.MarkUnderNegotiation();
+
+        // Act & Assert
+        Assert.ThrowsExactly<InvalidOperationException>(() => _student.CloseDebt("ООП", 75));
+    }
+
+    [TestMethod]
+    public void OwnsDebt_OwnAndForeign_ReturnsExpected()
+    {
+        // Arrange
+        AcademicDebt mine = _student.AddDebt("ООП", DebtType.Lab, TestData.Deadline);
+        AcademicDebt theirs = TestData.Student("Петренко").AddDebt("ООП", DebtType.Lab, TestData.Deadline);
+
+        // Act & Assert
+        Assert.IsTrue(_student.OwnsDebt(mine));
+        Assert.IsFalse(_student.OwnsDebt(theirs));
+    }
+
+    [TestMethod]
+    public void PrintToDisplay_AtRisk_ContainsWarning()
+    {
+        // Arrange
+        for (int i = 0; i < Student.ExpulsionRiskDebts; i++)
+        {
+            _student.AddDebt($"Дисципліна {i + 1}", DebtType.Exam, TestData.Deadline);
+        }
+
+        // Act & Assert
+        StringAssert.Contains(_student.PrintToDisplay(), "ПІД ЗАГРОЗОЮ ВІДРАХУВАННЯ");
     }
 }

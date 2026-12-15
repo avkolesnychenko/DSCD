@@ -11,53 +11,191 @@ public class Negotiation : IPrintable
 
     public const int PatienceLossPerFailure = 10;
 
-    private readonly List<AcademicDebt> _debts = new();
+    private readonly List<AcademicDebt> _debts;
 
     private readonly List<Excuse> _usedExcuses = new();
-
-    public int Id { get => throw new NotImplementedException(); }
-
-    public NegotiationStatus Status { get => throw new NotImplementedException(); private set => throw new NotImplementedException(); }
-
-    public ExcuseDiplomat Diplomat { get => throw new NotImplementedException(); }
-
-    public DeanOffice DeanOffice { get => throw new NotImplementedException(); }
-
-    public Student Student { get => throw new NotImplementedException(); }
-
-    public IReadOnlyList<AcademicDebt> Debts { get => throw new NotImplementedException(); }
-
-    public IReadOnlyList<Excuse> UsedExcuses { get => throw new NotImplementedException(); }
-
-    public int RoundsCount { get => throw new NotImplementedException(); private set => throw new NotImplementedException(); }
 
     internal Negotiation(int id, ExcuseDiplomat diplomat, DeanOffice deanOffice,
                          Student student, IEnumerable<AcademicDebt> debts)
     {
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(diplomat);
+        ArgumentNullException.ThrowIfNull(deanOffice);
+        ArgumentNullException.ThrowIfNull(student);
+        ArgumentNullException.ThrowIfNull(debts);
+
+        if (id <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(id), id, "Ідентифікатор має бути додатним.");
+        }
+
+        List<AcademicDebt> list = debts.ToList();
+
+        if (list.Count == 0)
+        {
+            throw new ArgumentException("Потрібен хоча б один «хвіст».", nameof(debts));
+        }
+
+        if (list.Any(d => d is null) || list.Distinct().Count() != list.Count)
+        {
+            throw new ArgumentException("Список «хвостів» містить null або повтори.", nameof(debts));
+        }
+
+        if (!list.All(student.OwnsDebt))
+        {
+            throw new ArgumentException("Усі «хвости» мають належати студенту, за якого ведуться переговори.", nameof(debts));
+        }
+
+        if (list.Any(d => d.Status == DebtStatus.Closed))
+        {
+            throw new ArgumentException("Про закритий «хвіст» домовлятися нема про що.", nameof(debts));
+        }
+
+        if (list.Any(d => !d.CanBeExtended))
+        {
+            throw new ArgumentException($"Деякі «хвости» вже продовжено {AcademicDebt.MaxExtensions} рази.", nameof(debts));
+        }
+
+        if (!deanOffice.IsRegistered(student))
+        {
+            throw new ArgumentException("Студента не зареєстровано в цьому деканаті.", nameof(student));
+        }
+
+        Id = id;
+        Diplomat = diplomat;
+        DeanOffice = deanOffice;
+        Student = student;
+        _debts = list;
+        Status = NegotiationStatus.Planned;
     }
+
+    public int Id { get; }
+
+    public NegotiationStatus Status { get; private set; }
+
+    public ExcuseDiplomat Diplomat { get; }
+
+    public DeanOffice DeanOffice { get; }
+
+    public Student Student { get; }
+
+    public IReadOnlyList<AcademicDebt> Debts => _debts.AsReadOnly();
+
+    public IReadOnlyList<Excuse> UsedExcuses => _usedExcuses.AsReadOnly();
+
+    public int RoundsCount { get; private set; }
+
+    public bool IsActive => Status is NegotiationStatus.Planned or NegotiationStatus.InProgress;
+
+    public bool IsFinished => Status is NegotiationStatus.Succeeded or NegotiationStatus.Failed;
 
     public void Start()
     {
-        throw new NotImplementedException();
+        if (Status != NegotiationStatus.Planned)
+        {
+            throw new InvalidOperationException($"Почати можна лише заплановані переговори (зараз {Status}).");
+        }
+
+        if (!DeanOffice.IsOpenForNegotiation)
+        {
+            throw new InvalidOperationException("Деканат втратив терпіння і переговорів не веде.");
+        }
+
+        if (_debts.Any(d => d.Status == DebtStatus.UnderNegotiation))
+        {
+            throw new InvalidOperationException("Щодо деяких «хвостів» уже тривають інші переговори.");
+        }
+
+        if (_debts.Any(d => !d.CanBeExtended))
+        {
+            throw new InvalidOperationException("Деякі «хвости» вже закрито або вичерпано їхні продовження.");
+        }
+
+        foreach (AcademicDebt debt in _debts)
+        {
+            debt.MarkUnderNegotiation();
+        }
+
+        Status = NegotiationStatus.InProgress;
     }
+
+
     public bool PresentExcuse(Excuse excuse)
     {
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(excuse);
+
+        if (Status != NegotiationStatus.InProgress)
+        {
+            throw new InvalidOperationException($"Подавати відмазки можна лише під час переговорів (зараз {Status}).");
+        }
+
+        if (!Diplomat.OwnsExcuse(excuse))
+        {
+            throw new ArgumentException("Подати можна лише відмазку дипломата, що веде переговори.", nameof(excuse));
+        }
+
+        if (_usedExcuses.Contains(excuse))
+        {
+            throw new InvalidOperationException("Цю відмазку вже подано в цих переговорах.");
+        }
+
+        IConvincing negotiator = Diplomat;
+        bool convinced = negotiator.TryConvince(DeanOffice, excuse);
+
+        RoundsCount++;
+        _usedExcuses.Add(excuse);
+
+        if (convinced)
+        {
+            foreach (AcademicDebt debt in _debts)
+            {
+                debt.Extend(ExtensionDays);
+            }
+
+            Diplomat.RegisterSuccess();
+            Status = NegotiationStatus.Succeeded;
+            return true;
+        }
+
+        DeanOffice.LosePatience(PatienceLossPerFailure);
+
+        if (RoundsCount >= MaxRounds || !DeanOffice.IsOpenForNegotiation)
+        {
+            ReleaseDebts();
+            Status = NegotiationStatus.Failed;
+        }
+
+        return false;
     }
 
     public void Cancel()
     {
-        throw new NotImplementedException();
+        if (!IsActive)
+        {
+            throw new InvalidOperationException($"Скасувати можна лише незавершені переговори (зараз {Status}).");
+        }
+
+        if (Status == NegotiationStatus.InProgress)
+        {
+            ReleaseDebts();
+        }
+
+        Status = NegotiationStatus.Cancelled;
     }
 
-    public int GetTotalSeverity()
-    {
-        throw new NotImplementedException();
-    }
+    public int GetTotalSeverity() => _debts.Sum(d => d.GetSeverity());
 
-    public string PrintToDisplay()
+    public string PrintToDisplay() =>
+        $"Переговори #{Id} [{Status}] | дипломат {Diplomat.GetFullName()} ({Diplomat.Rank}), " +
+        $"студент {Student.GetFullName()}, деканат «{DeanOffice.Faculty}» | " +
+        $"раундів {RoundsCount}/{MaxRounds}, «хвостів» {_debts.Count} (вага {GetTotalSeverity()})";
+
+    public override string ToString() => PrintToDisplay();
+
+    private void ReleaseDebts()
     {
-        throw new NotImplementedException();
+        foreach (AcademicDebt debt in _debts)
+        {
+            debt.ReleaseFromNegotiation();
+        }
     }
 }

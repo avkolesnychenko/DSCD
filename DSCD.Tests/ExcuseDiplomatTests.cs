@@ -40,10 +40,11 @@ public class ExcuseDiplomatTests
     [TestMethod]
     [DataRow(0)]
     [DataRow(-3)]
-    public void SetId_NotPositive_ThrowsArgumentOutOfRangeException(int id)
+    public void Constructor_IdNotPositive_ThrowsArgumentOutOfRangeException(int id)
     {
         // Act & Assert
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _ambassador.Id = id);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(
+            () => new ExcuseDiplomat(id, "Остап", "Бендеренко", DiplomatRank.Intern, 50));
     }
 
     [TestMethod]
@@ -222,7 +223,7 @@ public class ExcuseDiplomatTests
     [TestMethod]
     [DataRow(70, false)]
     [DataRow(72, true)]
-    public void TryConvince_PowerEqualToResistance_Fails(int credibility, bool expected)
+    public void TryConvince_PowerAroundResistance_SucceedsOnlyWhenGreater(int credibility, bool expected)
     {
         // Arrange – Envoy: 45 + 70/2 = 80 (= опір, не більше) та 45 + 72/2 = 81
         ExcuseDiplomat envoy = TestData.Envoy();
@@ -332,8 +333,134 @@ public class ExcuseDiplomatTests
         string text = _ambassador.PrintToDisplay();
 
         // Assert
-        StringAssert.Contains(text, "Бендеренко Остап");
-        StringAssert.Contains(text, "Ambassador");
-        StringAssert.Contains(text, "90");
+        StringAssert.Contains(text, "#1 Дипломат Бендеренко Остап");
+        StringAssert.Contains(text, "ранг Ambassador");
+        StringAssert.Contains(text, "харизма 90");
+    }
+
+    [TestMethod]
+    [DataRow(71, 45)]
+    [DataRow(1, 10)]
+    public void CalculatePersuasionPower_FractionalResult_RoundsDown(int credibility, int expected)
+    {
+        // Arrange – стажер: 40 × 0.5 × 0.5 = 10; 71 × 0.5 = 35.5 → ⌊45.5⌋ = 45
+        ExcuseDiplomat intern = TestData.Intern();
+        Excuse excuse = intern.InventExcuse("Застряг у ліфті", ExcuseType.ForceMajeure, credibility);
+
+        // Act & Assert
+        Assert.AreEqual(expected, intern.CalculatePersuasionPower(excuse));
+    }
+
+    [TestMethod]
+    [DataRow(DiplomatRank.Intern, 3)]
+    [DataRow(DiplomatRank.Attache, 5)]
+    [DataRow(DiplomatRank.Envoy, 10)]
+    public void ExcuseLimit_ByRank_ReturnsExpected(DiplomatRank rank, int expected)
+    {
+        // Arrange
+        ExcuseDiplomat diplomat = new(7, "Тест", "Тестенко", rank, 50);
+
+        // Act & Assert
+        Assert.AreEqual(expected, diplomat.ExcuseLimit);
+    }
+
+    [TestMethod]
+    public void ExcuseLimit_Ambassador_IsNull()
+    {
+        // Act & Assert
+        Assert.IsNull(_ambassador.ExcuseLimit);
+    }
+
+    [TestMethod]
+    public void Promote_Attache_NeedsTenSuccessesSinceLastPromotion()
+    {
+        // Arrange – стажер: 5 успіхів → аташе; лічильник з моменту підвищення обнуляється
+        ExcuseDiplomat diplomat = TestData.Intern();
+        for (int i = 0; i < 5; i++)
+        {
+            diplomat.RegisterSuccess();
+        }
+
+        diplomat.Promote();
+
+        for (int i = 0; i < 9; i++)
+        {
+            diplomat.RegisterSuccess();
+        }
+
+        // Act & Assert – 9 з 10 ще замало
+        Assert.AreEqual(10, diplomat.SuccessesRequiredForPromotion);
+        Assert.IsFalse(diplomat.IsEligibleForPromotion);
+
+        diplomat.RegisterSuccess();
+        Assert.IsTrue(diplomat.IsEligibleForPromotion);
+
+        diplomat.Promote();
+        Assert.AreEqual(DiplomatRank.Envoy, diplomat.Rank);
+        Assert.AreEqual(15, diplomat.SuccessfulNegotiations);
+        Assert.AreEqual(0, diplomat.SuccessesSinceLastPromotion);
+    }
+
+    [TestMethod]
+    public void InventExcuse_AfterPromotion_LimitGrows()
+    {
+        // Arrange – стажер із повним арсеналом (3) після підвищення до аташе може мати 5
+        ExcuseDiplomat diplomat = TestData.Intern();
+        for (int i = 0; i < 3; i++)
+        {
+            diplomat.InventExcuse($"Відмазка {i}", ExcuseType.Bureaucracy, 50);
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            diplomat.RegisterSuccess();
+        }
+
+        // Act
+        diplomat.Promote();
+        diplomat.InventExcuse("Четверта", ExcuseType.Illness, 50);
+
+        // Assert
+        Assert.AreEqual(4, diplomat.Excuses.Count);
+    }
+
+    [TestMethod]
+    public void EffectivenessComparer_MoreSuccessesWinsOverCharisma()
+    {
+        // Arrange
+        ExcuseDiplomat intern = TestData.Intern();   // харизма 40
+        intern.RegisterSuccess();
+
+        // Act & Assert
+        Assert.IsTrue(ExcuseDiplomat.EffectivenessComparer.Compare(intern, _ambassador) > 0);
+    }
+
+    [TestMethod]
+    public void EffectivenessComparer_SortsDiplomats()
+    {
+        // Arrange
+        ExcuseDiplomat intern = TestData.Intern();
+        ExcuseDiplomat envoy = TestData.Envoy();
+        List<ExcuseDiplomat> diplomats = new() { _ambassador, intern, envoy };
+
+        // Act – за рівних успіхів вирішує харизма: 40 < 60 < 90
+        diplomats.Sort(ExcuseDiplomat.EffectivenessComparer);
+
+        // Assert
+        Assert.AreSame(intern, diplomats[0]);
+        Assert.AreSame(envoy, diplomats[1]);
+        Assert.AreSame(_ambassador, diplomats[2]);
+    }
+
+    [TestMethod]
+    public void OwnsExcuse_OwnAndForeign_ReturnsExpected()
+    {
+        // Arrange
+        Excuse mine = _ambassador.InventExcuse("Ноутбук згорів", ExcuseType.TechnicalFailure, 70);
+        Excuse foreign = TestData.Intern().InventExcuse("Чужа", ExcuseType.Illness, 70);
+
+        // Act & Assert
+        Assert.IsTrue(_ambassador.OwnsExcuse(mine));
+        Assert.IsFalse(_ambassador.OwnsExcuse(foreign));
     }
 }

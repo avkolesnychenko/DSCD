@@ -1,30 +1,49 @@
-﻿using SessionDiplomacyApp.Enums;
+﻿using System.Text;
+using SessionDiplomacyApp.Game;
 using SessionDiplomacyApp.Models;
+using SessionDiplomacyApp.UI;
+using static SessionDiplomacyApp.UI.ConsoleInput;
 
 namespace SessionDiplomacyApp;
 
-public class Program
+public static class Program
 {
-    public static void Main(string[] args)
+    public static void Main()
     {
-        CrisisDiplomacyDepartment department = new CrisisDiplomacyDepartment("Департамент сесійної кризової дипломатії");
+        Console.OutputEncoding = Encoding.UTF8;
+        Console.InputEncoding = Encoding.UTF8;
 
-        ExcuseDiplomat diplomat = new ExcuseDiplomat(1, "Остап", "Бендеренко", DiplomatRank.Ambassador, 90);
-        department.HireDiplomat(diplomat);
-        Excuse excuse = diplomat.InventExcuse("Ноутбук згорів разом з лабораторною", ExcuseType.TechnicalFailure, 70);
+        DebugMode debugMode = new(new CrisisDiplomacyDepartment("Департамент сесійної кризової дипломатії"));
 
-        DeanOffice deanOffice = new DeanOffice("Факультет програмної інженерії та бізнесу", "Строгий Петро Іванович", 8);
+        Console.WriteLine("Ласкаво просимо до «Департаменту сесійної кризової дипломатії»!");
 
-        Student student = new Student("Микола", "Забувко", "621п", 2);
-        deanOffice.RegisterStudent(student);
-        department.AcceptClient(student);
-        AcademicDebt debt = student.AddDebt("Об'єктно-орієнтоване програмування", DebtType.Lab, new DateTime(2026, 12, 20));
+        try
+        {
+            while (true)
+            {
+                PrintHeader("ВИБІР РЕЖИМУ");
+                Console.WriteLine("1. Ігровий режим — нова сесія (10 днів)");
+                Console.WriteLine("2. Режим налагодження — ручне керування об'єктами");
+                Console.WriteLine("0. Вихід");
 
-        Negotiation negotiation = department.OpenNegotiation(diplomat.Id, deanOffice, student, new[] { debt });
-        negotiation.Start();
-        bool success = negotiation.PresentExcuse(excuse);
-
-        Console.WriteLine(negotiation.PrintToDisplay());
-        Console.WriteLine(success ? "Деканат переконано!" : "Деканат не повірив.");
+                switch (ReadInt("Ваш вибір", 0, 2))
+                {
+                    case 1:
+                        new GameMode(new GameSession()).Run();
+                        break;
+                    case 2:
+                        debugMode.Run();
+                        break;
+                    case 0:
+                        Console.WriteLine("До зустрічі! Хай сесія буде без «хвостів».");
+                        return;
+                }
+            }
+        }
+        catch (EndOfInputException)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Введення завершено. Програму закрито.");
+        }
     }
 }

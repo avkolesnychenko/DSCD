@@ -29,10 +29,10 @@ public class AcademicDebtTests
     [TestMethod]
     [DataRow("")]
     [DataRow("  ")]
-    public void SetSubject_Empty_ThrowsArgumentException(string subject)
+    public void Constructor_EmptySubject_ThrowsArgumentException(string subject)
     {
         // Act & Assert
-        Assert.ThrowsExactly<ArgumentException>(() => _debt.Subject = subject);
+        Assert.ThrowsExactly<ArgumentException>(() => new AcademicDebt(subject, DebtType.Lab, TestData.Deadline));
     }
 
     [TestMethod]
@@ -177,5 +177,115 @@ public class AcademicDebtTests
         StringAssert.Contains(text, "ООП");
         StringAssert.Contains(text, "Lab");
         StringAssert.Contains(text, "20.12.2026");
+    }
+
+    // ---------- Переговори: повторне позначення, повернення, закриття ----------
+
+    [TestMethod]
+    public void MarkUnderNegotiation_Twice_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        _debt.MarkUnderNegotiation();
+
+        // Act & Assert – один «хвіст» не може бути одночасно у двох переговорах
+        Assert.ThrowsExactly<InvalidOperationException>(() => _debt.MarkUnderNegotiation());
+    }
+
+    [TestMethod]
+    [DataRow(false, DebtStatus.Open)]
+    [DataRow(true, DebtStatus.Extended)]
+    public void ReleaseFromNegotiation_ReturnsPreviousStatus(bool extendedBefore, DebtStatus expected)
+    {
+        // Arrange
+        if (extendedBefore)
+        {
+            _debt.Extend(7);
+        }
+
+        _debt.MarkUnderNegotiation();
+
+        // Act
+        _debt.ReleaseFromNegotiation();
+
+        // Assert
+        Assert.AreEqual(expected, _debt.Status);
+    }
+
+    [TestMethod]
+    public void Close_UnderNegotiation_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        _debt.MarkUnderNegotiation();
+
+        // Act & Assert
+        Assert.ThrowsExactly<InvalidOperationException>(() => _debt.Close(80));
+    }
+
+    [TestMethod]
+    [DataRow(0, true)]
+    [DataRow(1, true)]
+    [DataRow(2, false)]
+    public void CanBeExtended_DependsOnExtensionsCount(int extensions, bool expected)
+    {
+        // Arrange
+        for (int i = 0; i < extensions; i++)
+        {
+            _debt.Extend(7);
+        }
+
+        // Act & Assert
+        Assert.AreEqual(expected, _debt.CanBeExtended);
+    }
+
+    [TestMethod]
+    public void CanBeExtended_Closed_ReturnsFalse()
+    {
+        // Arrange
+        _debt.Close(90);
+
+        // Act & Assert
+        Assert.IsFalse(_debt.CanBeExtended);
+    }
+
+    [TestMethod]
+    public void PrintToDisplay_ExtendedAndClosed_ContainsExtensionsAndScore()
+    {
+        // Arrange
+        _debt.Extend(5);
+        _debt.Close(88);
+
+        // Act
+        string text = _debt.PrintToDisplay();
+
+        // Assert
+        StringAssert.Contains(text, "продовжень 1/2");
+        StringAssert.Contains(text, "бал 88");
+        StringAssert.Contains(text, "Closed");
+    }
+
+    // ---------- IComparable<AcademicDebt> ----------
+
+    [TestMethod]
+    public void Sort_Debts_ByDeadlineThenHeavierFirst()
+    {
+        // Arrange
+        AcademicDebt late = new("Фізика", DebtType.Lab, TestData.Deadline.AddDays(10));
+        AcademicDebt sameDayExam = new("Матаналіз", DebtType.Exam, TestData.Deadline);
+        List<AcademicDebt> debts = new() { late, _debt, sameDayExam };
+
+        // Act
+        debts.Sort();
+
+        // Assert
+        Assert.AreSame(sameDayExam, debts[0]);
+        Assert.AreSame(_debt, debts[1]);
+        Assert.AreSame(late, debts[2]);
+    }
+
+    [TestMethod]
+    public void CompareTo_Null_ReturnsPositive()
+    {
+        // Act & Assert
+        Assert.IsTrue(_debt.CompareTo(null) > 0);
     }
 }

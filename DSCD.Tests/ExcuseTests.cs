@@ -28,30 +28,40 @@ public class ExcuseTests
     [TestMethod]
     [DataRow("")]
     [DataRow("   ")]
-    public void SetText_EmptyOrWhitespace_ThrowsArgumentException(string text)
+    public void Constructor_EmptyOrWhitespaceText_ThrowsArgumentException(string text)
     {
         // Act & Assert
-        Assert.ThrowsExactly<ArgumentException>(() => _excuse.Text = text);
+        Assert.ThrowsExactly<ArgumentException>(() => new Excuse(text, ExcuseType.Illness, 50));
     }
 
     [TestMethod]
-    public void SetText_Over200Chars_ThrowsArgumentException()
+    public void Constructor_TextOver200Chars_ThrowsArgumentException()
     {
         // Act & Assert
-        Assert.ThrowsExactly<ArgumentException>(() => _excuse.Text = new string('а', 201));
+        Assert.ThrowsExactly<ArgumentException>(() => new Excuse(new string('а', 201), ExcuseType.Illness, 50));
     }
 
     [TestMethod]
-    public void SetText_Exactly200Chars_IsAccepted()
+    public void Constructor_TextExactly200Chars_IsAccepted()
     {
         // Arrange
         string text = new('а', 200);
 
         // Act
-        _excuse.Text = text;
+        Excuse excuse = new(text, ExcuseType.Illness, 50);
 
         // Assert
-        Assert.AreEqual(text, _excuse.Text);
+        Assert.AreEqual(text, excuse.Text);
+    }
+
+    [TestMethod]
+    public void Constructor_TextWithSpaces_IsTrimmed()
+    {
+        // Act
+        Excuse excuse = new("  Ноутбук згорів  ", ExcuseType.TechnicalFailure, 70);
+
+        // Assert
+        Assert.AreEqual("Ноутбук згорів", excuse.Text);
     }
 
     [TestMethod]
@@ -122,5 +132,67 @@ public class ExcuseTests
     {
         // Act & Assert
         Assert.AreEqual("[TechnicalFailure] Ноутбук згорів (віра 70 %)", _excuse.PrintToDisplay());
+    }
+
+    [TestMethod]
+    public void PrintToDisplay_WornOut_ContainsMark()
+    {
+        // Arrange
+        for (int i = 0; i < Excuse.WornOutUses; i++)
+        {
+            _excuse.Use();
+        }
+
+        // Act & Assert
+        StringAssert.Contains(_excuse.PrintToDisplay(), "заїжджена");
+    }
+
+    // ---------- IComparable<Excuse> ----------
+
+    [TestMethod]
+    public void CompareTo_HigherCredibility_IsGreater()
+    {
+        // Arrange
+        Excuse weak = new("Проспав", ExcuseType.ForceMajeure, 30);
+
+        // Act & Assert
+        Assert.IsTrue(_excuse.CompareTo(weak) > 0);
+        Assert.IsTrue(weak.CompareTo(_excuse) < 0);
+    }
+
+    [TestMethod]
+    public void CompareTo_EqualCredibility_LessUsedIsGreater()
+    {
+        // Arrange – 85 після одного використання стає 70, як і _excuse
+        Excuse used = new("Проспав", ExcuseType.ForceMajeure, 85);
+        used.Use();
+
+        // Act & Assert
+        Assert.AreEqual(70, used.Credibility);
+        Assert.IsTrue(_excuse.CompareTo(used) > 0);
+    }
+
+    [TestMethod]
+    public void CompareTo_Null_ReturnsPositive()
+    {
+        // Act & Assert
+        Assert.IsTrue(_excuse.CompareTo(null) > 0);
+    }
+
+    [TestMethod]
+    public void Sort_ListOfExcuses_OrdersByCredibility()
+    {
+        // Arrange
+        Excuse low = new("Проспав", ExcuseType.ForceMajeure, 20);
+        Excuse high = new("Похорон бабусі", ExcuseType.FamilyCircumstances, 95);
+        List<Excuse> excuses = new() { high, _excuse, low };
+
+        // Act – List.Sort використовує IComparable<Excuse>
+        excuses.Sort();
+
+        // Assert
+        Assert.AreSame(low, excuses[0]);
+        Assert.AreSame(_excuse, excuses[1]);
+        Assert.AreSame(high, excuses[2]);
     }
 }
