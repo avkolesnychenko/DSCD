@@ -331,6 +331,121 @@ public class CrisisDiplomacyDepartmentTests
 
         // Assert
         StringAssert.Contains(text, "Департамент сесійної кризової дипломатії");
-        StringAssert.Contains(text, "1");
+        StringAssert.Contains(text, "дипломатів: 1");
+        StringAssert.Contains(text, "клієнтів: 1");
+        StringAssert.Contains(text, "переговорів: 1");
+    }
+
+    // ---------- IEnumerable<Negotiation> ----------
+
+    [TestMethod]
+    public void Foreach_OverDepartment_EnumeratesNegotiationsInOrder()
+    {
+        // Arrange
+        ExcuseDiplomat diplomat = TestData.Ambassador();
+        Negotiation first = OpenWith(diplomat);
+        Negotiation second = _department.OpenNegotiation(diplomat.Id, _deanOffice, _student, new[] { _debt });
+        List<Negotiation> visited = new();
+
+        // Act
+        foreach (Negotiation negotiation in _department)
+        {
+            visited.Add(negotiation);
+        }
+
+        // Assert
+        Assert.AreEqual(2, visited.Count);
+        Assert.AreSame(first, visited[0]);
+        Assert.AreSame(second, visited[1]);
+    }
+
+    [TestMethod]
+    public void Linq_OverDepartment_WorksAsCollection()
+    {
+        // Arrange
+        OpenWith(TestData.Ambassador()).Start();
+
+        // Act – LINQ доступний, бо департамент реалізує IEnumerable<Negotiation>
+        int inProgress = _department.Count(n => n.Status == NegotiationStatus.InProgress);
+
+        // Assert
+        Assert.AreEqual(1, inProgress);
+    }
+
+    [TestMethod]
+    public void OpenNegotiation_InvalidDebts_DoesNotConsumeId()
+    {
+        // Arrange
+        ExcuseDiplomat diplomat = TestData.Ambassador();
+        _department.HireDiplomat(diplomat);
+        _department.AcceptClient(_student);
+
+        // Act
+        Assert.ThrowsExactly<ArgumentException>(
+            () => _department.OpenNegotiation(diplomat.Id, _deanOffice, _student, Array.Empty<AcademicDebt>()));
+        Negotiation negotiation = _department.OpenNegotiation(diplomat.Id, _deanOffice, _student, new[] { _debt });
+
+        // Assert
+        Assert.AreEqual(1, negotiation.Id);
+        Assert.AreEqual(1, _department.Negotiations.Count);
+    }
+
+    [TestMethod]
+    public void FireDiplomat_AfterFinishedNegotiation_IsAllowed()
+    {
+        // Arrange
+        ExcuseDiplomat diplomat = TestData.Ambassador();
+        Negotiation negotiation = OpenWith(diplomat);
+        negotiation.Start();
+        negotiation.PresentExcuse(diplomat.InventExcuse("Ноутбук згорів", ExcuseType.TechnicalFailure, 70));
+
+        // Act & Assert
+        Assert.IsTrue(_department.FireDiplomat(diplomat.Id));
+    }
+
+    [TestMethod]
+    public void GetDiplomatRanking_OrdersFromBest()
+    {
+        // Arrange
+        ExcuseDiplomat ambassador = TestData.Ambassador();
+        ExcuseDiplomat intern = TestData.Intern();
+        ExcuseDiplomat envoy = TestData.Envoy();
+        intern.RegisterSuccess();
+        _department.HireDiplomat(ambassador);
+        _department.HireDiplomat(intern);
+        _department.HireDiplomat(envoy);
+
+        // Act
+        List<ExcuseDiplomat> ranking = _department.GetDiplomatRanking();
+
+        // Assert
+        Assert.AreSame(intern, ranking[0]);
+        Assert.AreSame(ambassador, ranking[1]);
+        Assert.AreSame(envoy, ranking[2]);
+    }
+
+    [TestMethod]
+    public void ReleaseClient_Existing_RemovesClient()
+    {
+        // Arrange
+        _department.AcceptClient(_student);
+
+        // Act
+        bool result = _department.ReleaseClient(_student);
+
+        // Assert
+        Assert.IsTrue(result);
+        Assert.AreEqual(0, _department.Clients.Count);
+        Assert.IsFalse(_department.ReleaseClient(_student));
+    }
+
+    [TestMethod]
+    public void ReleaseClient_WithActiveNegotiation_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        OpenWith(TestData.Ambassador()).Start();
+
+        // Act & Assert
+        Assert.ThrowsExactly<InvalidOperationException>(() => _department.ReleaseClient(_student));
     }
 }

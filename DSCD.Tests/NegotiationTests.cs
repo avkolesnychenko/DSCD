@@ -345,4 +345,130 @@ public class NegotiationTests
         StringAssert.Contains(text, "Колесниченко Андрій");
         StringAssert.Contains(text, "Planned");
     }
+
+    // ---------- Стан «хвостів» після завершення ----------
+
+    [TestMethod]
+    public void PresentExcuse_MaxRoundsFailed_DebtsReturnToOpen()
+    {
+        // Arrange
+        ExcuseDiplomat intern = TestData.Intern();
+        Negotiation negotiation = CreateFor(intern);
+        negotiation.Start();
+
+        // Act
+        negotiation.PresentExcuse(intern.InventExcuse("Застряг у ліфті", ExcuseType.ForceMajeure, 70));
+        negotiation.PresentExcuse(intern.InventExcuse("Захворів кіт", ExcuseType.Illness, 50));
+        negotiation.PresentExcuse(intern.InventExcuse("Сайт не відкривався", ExcuseType.TechnicalFailure, 60));
+
+        // Assert – після провалу «хвіст» знову відкритий, його можна закрити або вести нові переговори
+        Assert.AreEqual(DebtStatus.Open, _debt.Status);
+    }
+
+    [TestMethod]
+    public void Cancel_InProgress_DebtsReturnToOpen()
+    {
+        // Arrange
+        _negotiation.Start();
+
+        // Act
+        _negotiation.Cancel();
+
+        // Assert
+        Assert.AreEqual(DebtStatus.Open, _debt.Status);
+    }
+
+    [TestMethod]
+    public void Cancel_PlannedWhileOtherInProgress_DoesNotReleaseOtherNegotiationDebts()
+    {
+        // Arrange
+        Negotiation other = CreateFor(TestData.Envoy());
+        other.Start();
+
+        // Act
+        _negotiation.Cancel();
+
+        // Assert
+        Assert.AreEqual(DebtStatus.UnderNegotiation, _debt.Status);
+    }
+
+    [TestMethod]
+    public void Start_DebtAlreadyInOtherNegotiation_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        Negotiation other = CreateFor(TestData.Envoy());
+        other.Start();
+
+        // Act & Assert
+        Assert.ThrowsExactly<InvalidOperationException>(() => _negotiation.Start());
+    }
+
+    [TestMethod]
+    public void Constructor_DebtWithExhaustedExtensions_ThrowsArgumentException()
+    {
+        // Arrange
+        _debt.Extend(7);
+        _debt.Extend(7);
+
+        // Act & Assert
+        Assert.ThrowsExactly<ArgumentException>(
+            () => new Negotiation(5, _ambassador, _deanOffice, _student, new[] { _debt }));
+    }
+
+    [TestMethod]
+    public void Constructor_DuplicateDebts_ThrowsArgumentException()
+    {
+        // Act & Assert
+        Assert.ThrowsExactly<ArgumentException>(
+            () => new Negotiation(5, _ambassador, _deanOffice, _student, new[] { _debt, _debt }));
+    }
+
+    [TestMethod]
+    public void PresentExcuse_DeanOfficeRunsOutOfPatience_FailsEarly()
+    {
+        // Arrange – терпіння 10: перша ж невдача його вичерпує
+        _deanOffice.LosePatience(90);
+        ExcuseDiplomat intern = TestData.Intern();
+        Negotiation negotiation = CreateFor(intern);
+        negotiation.Start();
+
+        // Act
+        bool result = negotiation.PresentExcuse(intern.InventExcuse("Застряг у ліфті", ExcuseType.ForceMajeure, 70));
+
+        // Assert
+        Assert.IsFalse(result);
+        Assert.AreEqual(1, negotiation.RoundsCount);
+        Assert.AreEqual(NegotiationStatus.Failed, negotiation.Status);
+        Assert.IsFalse(_deanOffice.IsOpenForNegotiation);
+    }
+
+    [TestMethod]
+    public void PresentExcuse_Success_ExcuseLosesCredibility()
+    {
+        // Arrange
+        Excuse excuse = _ambassador.InventExcuse("Ноутбук згорів", ExcuseType.TechnicalFailure, 70);
+        _negotiation.Start();
+
+        // Act
+        _negotiation.PresentExcuse(excuse);
+
+        // Assert
+        Assert.AreEqual(55, excuse.Credibility);
+        Assert.AreEqual(1, excuse.TimesUsed);
+    }
+
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    public void IsActive_PlannedAndCancelled_ReturnsExpected(bool cancel, bool expected)
+    {
+        // Arrange
+        if (cancel)
+        {
+            _negotiation.Cancel();
+        }
+
+        // Act & Assert
+        Assert.AreEqual(expected, _negotiation.IsActive);
+    }
 }

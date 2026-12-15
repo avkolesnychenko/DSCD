@@ -164,6 +164,73 @@ public class DeanOfficeTests
         // Assert
         StringAssert.Contains(text, "Факультет програмної інженерії");
         StringAssert.Contains(text, "Строгий Петро");
-        StringAssert.Contains(text, "8");
+        StringAssert.Contains(text, "суворість 8");
+        StringAssert.Contains(text, "опір 80");
+    }
+
+    [TestMethod]
+    public void PrintToDisplay_OutOfPatience_ContainsWarning()
+    {
+        // Arrange
+        _deanOffice.LosePatience(100);
+
+        // Act & Assert
+        StringAssert.Contains(_deanOffice.PrintToDisplay(), "ПЕРЕГОВОРІВ НЕ ВЕДЕ");
+    }
+
+    [TestMethod]
+    public void IsRegistered_RegisteredAndOther_ReturnsExpected()
+    {
+        // Arrange
+        Student registered = TestData.Student();
+        Student other = TestData.Student("Петренко");
+        _deanOffice.RegisterStudent(registered);
+
+        // Act & Assert
+        Assert.IsTrue(_deanOffice.IsRegistered(registered));
+        Assert.IsFalse(_deanOffice.IsRegistered(other));
+    }
+
+    [TestMethod]
+    public void RecoverPatience_AddsButNotAbove100()
+    {
+        // Arrange
+        _deanOffice.LosePatience(30);
+
+        // Act
+        _deanOffice.RecoverPatience(20);
+        int afterFirst = _deanOffice.Patience;
+        _deanOffice.RecoverPatience(50);
+
+        // Assert
+        Assert.AreEqual(90, afterFirst);
+        Assert.AreEqual(100, _deanOffice.Patience);
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(-5)]
+    public void RecoverPatience_NotPositive_ThrowsArgumentOutOfRangeException(int amount)
+    {
+        // Act & Assert
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _deanOffice.RecoverPatience(amount));
+    }
+
+    [TestMethod]
+    public void UnregisterStudent_RegisteredAndUnknown_ReturnsExpected()
+    {
+        // Arrange
+        Student student = TestData.Student();
+        _deanOffice.RegisterStudent(student);
+
+        // Act
+        bool first = _deanOffice.UnregisterStudent(student);
+        bool second = _deanOffice.UnregisterStudent(student);
+
+        // Assert – агрегація: студент як об'єкт існує й далі
+        Assert.IsTrue(first);
+        Assert.IsFalse(second);
+        Assert.AreEqual(0, _deanOffice.RegisteredStudents.Count);
+        Assert.AreEqual("Колесниченко Андрій", student.GetFullName());
     }
 }
