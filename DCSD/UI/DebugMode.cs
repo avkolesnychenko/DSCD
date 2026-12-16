@@ -1,5 +1,6 @@
 using System.Globalization;
 using SessionDiplomacyApp.Enums;
+using SessionDiplomacyApp.Events;
 using SessionDiplomacyApp.Interfaces;
 using SessionDiplomacyApp.Models;
 using static SessionDiplomacyApp.UI.ConsoleInput;
@@ -11,6 +12,7 @@ public class DebugMode
     private readonly CrisisDiplomacyDepartment _department;
     private readonly List<DeanOffice> _deanOffices = new();
     private readonly List<Student> _students = new();
+    private readonly List<string> _journal = new();
     private int _nextDiplomatId = 1;
 
     public DebugMode(CrisisDiplomacyDepartment department)
@@ -31,9 +33,10 @@ public class DebugMode
             Console.WriteLine("6. Статистика");
             Console.WriteLine("7. Демонстрація поліморфізму");
             Console.WriteLine("8. Завантажити демонстраційні дані");
+            Console.WriteLine("9. Журнал подій");
             Console.WriteLine("0. Повернутися до вибору режиму");
 
-            switch (ReadInt("Ваш вибір", 0, 8))
+            switch (ReadInt("Ваш вибір", 0, 9))
             {
                 case 1: Safe(ShowOverview); break;
                 case 2: DiplomatsMenu(); break;
@@ -43,6 +46,7 @@ public class DebugMode
                 case 6: Safe(ShowStatistics); break;
                 case 7: Safe(DemonstratePolymorphism); break;
                 case 8: Safe(LoadDemoData); break;
+                case 9: ShowJournal(); break;
                 case 0: return;
             }
         }
@@ -72,9 +76,10 @@ public class DebugMode
             Console.WriteLine("5. Арсенал відмазок дипломата");
             Console.WriteLine("6. Прибрати відмазку з арсеналу");
             Console.WriteLine("7. Підвищити дипломата в ранзі");
+            Console.WriteLine("8. Пошук відмазок за умовою");
             Console.WriteLine("0. Назад");
 
-            switch (ReadInt("Ваш вибір", 0, 7))
+            switch (ReadInt("Ваш вибір", 0, 8))
             {
                 case 1: Safe(ListDiplomats); break;
                 case 2: Safe(HireDiplomat); break;
@@ -83,6 +88,7 @@ public class DebugMode
                 case 5: Safe(ShowArsenal); break;
                 case 6: Safe(RemoveExcuse); break;
                 case 7: Safe(PromoteDiplomat); break;
+                case 8: Safe(FindExcuses); break;
                 case 0: return;
             }
         }
@@ -114,6 +120,7 @@ public class DebugMode
 
         ExcuseDiplomat diplomat = new(_nextDiplomatId, firstName, lastName, rank, charisma);
         _department.HireDiplomat(diplomat);
+        Watch(diplomat);
         _nextDiplomatId++;
         PrintSuccess($"Найнято: {diplomat.PrintToDisplay()}");
     }
@@ -191,9 +198,48 @@ public class DebugMode
             return;
         }
 
-        DiplomatRank before = diplomat.Rank;
         diplomat.Promote();
-        PrintSuccess($"{diplomat.GetFullName()}: {before} → {diplomat.Rank}");
+    }
+
+    private void FindExcuses()
+    {
+        PrintHeader("ПОШУК ВІДМАЗОК");
+        Console.WriteLine("1. Правдоподібність не менша за значення");
+        Console.WriteLine("2. Певного типу");
+        Console.WriteLine("3. Лише незаїжджені");
+
+        Predicate<Excuse> match;
+        string description;
+        switch (ReadInt("Умова", 1, 3))
+        {
+            case 1:
+                int minCredibility = ReadInt("Мінімальна правдоподібність, %", Excuse.MinCredibility, Excuse.MaxCredibility);
+                match = e => e.Credibility >= minCredibility;
+                description = $"віра ≥ {minCredibility} %";
+                break;
+            case 2:
+                ExcuseType type = ReadEnum<ExcuseType>("Тип відмазки:");
+                match = e => e.Type == type;
+                description = $"тип {type}";
+                break;
+            default:
+                match = e => !e.IsWornOut;
+                description = "незаїжджені";
+                break;
+        }
+
+        PrintHeader($"ВІДМАЗКИ: {description}");
+        int total = 0;
+        foreach (ExcuseDiplomat diplomat in _department.Diplomats)
+        {
+            foreach (Excuse excuse in diplomat.FindExcuses(match).OrderDescending())
+            {
+                Console.WriteLine($"{diplomat.GetFullName()}: {excuse.PrintToDisplay()}");
+                total++;
+            }
+        }
+
+        Console.WriteLine($"Знайдено: {total}");
     }
 
 
@@ -209,9 +255,10 @@ public class DebugMode
             Console.WriteLine("5. Закрити «хвіст»");
             Console.WriteLine("6. Змінити харизму студента");
             Console.WriteLine("7. Прострочені «хвости» на дату");
+            Console.WriteLine("8. Пошук «хвостів» за умовою");
             Console.WriteLine("0. Назад");
 
-            switch (ReadInt("Ваш вибір", 0, 7))
+            switch (ReadInt("Ваш вибір", 0, 8))
             {
                 case 1: Safe(ListStudents); break;
                 case 2: Safe(AddStudent); break;
@@ -220,6 +267,7 @@ public class DebugMode
                 case 5: Safe(CloseDebt); break;
                 case 6: Safe(ChangeStudentCharisma); break;
                 case 7: Safe(ShowOverdueDebts); break;
+                case 8: Safe(FindDebts); break;
                 case 0: return;
             }
         }
@@ -287,6 +335,7 @@ public class DebugMode
         DateTime deadline = ReadDate("Дедлайн", DateTime.Today.AddDays(14));
 
         AcademicDebt debt = student.AddDebt(subject, type, deadline);
+        Watch(debt);
         PrintSuccess($"Додано: {debt.PrintToDisplay()}");
         if (student.IsAtRiskOfExpulsion)
         {
@@ -328,7 +377,7 @@ public class DebugMode
         bool any = false;
         foreach (Student student in _students.Order())
         {
-            foreach (AcademicDebt debt in student.GetOpenDebts().Where(d => d.IsOverdue(onDate)))
+            foreach (AcademicDebt debt in student.FindDebts(d => d.IsOverdue(onDate)))
             {
                 Console.WriteLine($"{student.GetFullName()}: {debt.PrintToDisplay()}");
                 any = true;
@@ -339,6 +388,48 @@ public class DebugMode
         {
             PrintSuccess("Прострочених «хвостів» немає.");
         }
+    }
+
+    private void FindDebts()
+    {
+        PrintHeader("ПОШУК «ХВОСТІВ»");
+        Console.WriteLine("1. Певного типу");
+        Console.WriteLine("2. У певному стані");
+        Console.WriteLine("3. Незакриті з дедлайном до дати включно");
+
+        Func<AcademicDebt, bool> filter;
+        string description;
+        switch (ReadInt("Умова", 1, 3))
+        {
+            case 1:
+                DebtType type = ReadEnum<DebtType>("Тип «хвоста»:");
+                filter = d => d.Type == type;
+                description = $"тип {type}";
+                break;
+            case 2:
+                DebtStatus status = ReadEnum<DebtStatus>("Стан «хвоста»:");
+                filter = d => d.Status == status;
+                description = $"стан {status}";
+                break;
+            default:
+                DateTime until = ReadDate("Дедлайн до", DateTime.Today.AddDays(7));
+                filter = d => d.Status != DebtStatus.Closed && d.Deadline <= until.Date;
+                description = $"дедлайн до {until.ToString(DateFormat, CultureInfo.InvariantCulture)}";
+                break;
+        }
+
+        PrintHeader($"«ХВОСТИ»: {description}");
+        int total = 0;
+        foreach (Student student in _students.Order())
+        {
+            foreach (AcademicDebt debt in student.FindDebts(filter))
+            {
+                Console.WriteLine($"{student.GetFullName()}: {debt.PrintToDisplay()}");
+                total++;
+            }
+        }
+
+        Console.WriteLine($"Знайдено: {total}");
     }
 
 
@@ -390,6 +481,7 @@ public class DebugMode
 
         DeanOffice office = new(faculty, dean, strictness);
         _deanOffices.Add(office);
+        Watch(office);
         PrintSuccess($"Додано: {office.PrintToDisplay()}");
     }
 
@@ -559,6 +651,7 @@ public class DebugMode
         }
 
         Negotiation negotiation = _department.OpenNegotiation(diplomat.Id, office, student, selected);
+        Watch(negotiation);
         PrintSuccess($"Відкрито: {negotiation.PrintToDisplay()}");
     }
 
@@ -583,8 +676,7 @@ public class DebugMode
         }
 
         ExcuseDiplomat diplomat = negotiation.Diplomat;
-        List<Excuse> candidates = diplomat.Excuses
-            .Where(e => !negotiation.UsedExcuses.Contains(e))
+        List<Excuse> candidates = diplomat.FindExcuses(e => !negotiation.UsedExcuses.Contains(e))
             .OrderDescending()
             .ToList();
 
@@ -594,10 +686,6 @@ public class DebugMode
         {
             return;
         }
-
-        int power = diplomat.CalculatePersuasionPower(excuse);
-        int resistance = negotiation.DeanOffice.ResistanceLevel;
-        Console.WriteLine($"Раунд {negotiation.RoundsCount + 1}/{Negotiation.MaxRounds}: сила {power} проти опору {resistance}");
 
         bool success = negotiation.PresentExcuse(excuse);
         if (success)
@@ -687,6 +775,13 @@ public class DebugMode
             Console.WriteLine($"  {place++}. {diplomat.GetFullName()} — успіхів {diplomat.SuccessfulNegotiations}, харизма {diplomat.Charisma}, {diplomat.Rank}");
         }
 
+        Console.WriteLine("Дипломати за харизмою (Comparison<ExcuseDiplomat>):");
+        place = 1;
+        foreach (ExcuseDiplomat diplomat in _department.GetDiplomatRanking((x, y) => y.Charisma.CompareTo(x.Charisma)))
+        {
+            Console.WriteLine($"  {place++}. {diplomat.GetFullName()} — харизма {diplomat.Charisma}");
+        }
+
         List<Student> atRisk = _students.Where(s => s.IsAtRiskOfExpulsion).Order().ToList();
         Console.WriteLine($"Під загрозою відрахування: {atRisk.Count}");
         foreach (Student student in atRisk)
@@ -766,6 +861,8 @@ public class DebugMode
         DeanOffice engines = new("Факультет авіаційних двигунів", "Лагідна Олена Миколаївна", 3);
         _deanOffices.Add(fpib);
         _deanOffices.Add(engines);
+        Watch(fpib);
+        Watch(engines);
 
         ExcuseDiplomat ostap = new(_nextDiplomatId++, "Остап", "Бендеренко", DiplomatRank.Ambassador, 90);
         ExcuseDiplomat iryna = new(_nextDiplomatId++, "Ірина", "Медова", DiplomatRank.Envoy, 60);
@@ -773,6 +870,7 @@ public class DebugMode
         foreach (ExcuseDiplomat diplomat in new[] { ostap, iryna, marko })
         {
             _department.HireDiplomat(diplomat);
+            Watch(diplomat);
         }
 
         ostap.InventExcuse("Ноутбук згорів разом з лабораторною", ExcuseType.TechnicalFailure, 70);
@@ -798,6 +896,10 @@ public class DebugMode
         foreach (Student student in _students)
         {
             fpib.RegisterStudent(student);
+            foreach (AcademicDebt debt in student.Debts)
+            {
+                Watch(debt);
+            }
         }
 
         engines.RegisterStudent(taras);
@@ -808,6 +910,77 @@ public class DebugMode
         Console.WriteLine(_department.PrintToDisplay());
     }
 
+
+    private void ShowJournal()
+    {
+        PrintHeader($"ЖУРНАЛ ПОДІЙ: {_journal.Count}");
+        if (_journal.Count == 0)
+        {
+            PrintWarning("Подій ще не було.");
+            return;
+        }
+
+        foreach (string entry in _journal)
+        {
+            Console.WriteLine(entry);
+        }
+    }
+
+    private void Watch(DeanOffice office) => office.PatienceExhausted += OnPatienceExhausted;
+
+    private void Watch(ExcuseDiplomat diplomat) => diplomat.Promoted += OnDiplomatPromoted;
+
+    private void Watch(AcademicDebt debt) => debt.StatusChanged += OnDebtStatusChanged;
+
+    private void Watch(Negotiation negotiation)
+    {
+        negotiation.RoundCompleted += OnRoundCompleted;
+        negotiation.Finished += OnNegotiationFinished;
+    }
+
+    private void OnDebtStatusChanged(AcademicDebt debt, DebtStatus oldStatus, DebtStatus newStatus) =>
+        Record($"«{debt.Subject}»: {oldStatus} → {newStatus}");
+
+    private void OnRoundCompleted(object? sender, NegotiationRoundEventArgs e)
+    {
+        if (sender is Negotiation negotiation)
+        {
+            string sign = e.Convinced ? ">" : "≤";
+            Record($"Переговори #{negotiation.Id}, раунд {e.RoundNumber}/{Negotiation.MaxRounds}: «{e.Excuse.Text}», сила {e.Power} {sign} опір {e.Resistance}");
+        }
+    }
+
+    private void OnNegotiationFinished(object? sender, EventArgs e)
+    {
+        if (sender is Negotiation negotiation)
+        {
+            negotiation.RoundCompleted -= OnRoundCompleted;
+            negotiation.Finished -= OnNegotiationFinished;
+            Record($"Переговори #{negotiation.Id} завершено: {negotiation.Status}");
+        }
+    }
+
+    private void OnPatienceExhausted(object? sender, EventArgs e)
+    {
+        if (sender is DeanOffice office)
+        {
+            Record($"Деканат «{office.Faculty}» вичерпав терпіння і переговорів не веде");
+        }
+    }
+
+    private void OnDiplomatPromoted(object? sender, DiplomatPromotedEventArgs e)
+    {
+        if (sender is ExcuseDiplomat diplomat)
+        {
+            Record($"{diplomat.GetFullName()} підвищено: {e.OldRank} → {e.NewRank}");
+        }
+    }
+
+    private void Record(string message)
+    {
+        _journal.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
+        PrintEvent(message);
+    }
 
     private static string ReadName(string prompt) =>
         ReadValid(prompt, Person.IsValidName, "лише літери, допускаються дефіс і апостроф.");

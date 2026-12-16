@@ -1,4 +1,6 @@
+using SessionDiplomacyApp.Delegates;
 using SessionDiplomacyApp.Enums;
+using SessionDiplomacyApp.Events;
 using SessionDiplomacyApp.Models;
 
 namespace SessionDiplomacyApp.Game;
@@ -62,7 +64,7 @@ public class GameSession
     private readonly List<HireCandidate> _market = new();
     private readonly List<string> _log = new();
     private readonly Dictionary<ExcuseDiplomat, List<ExcuseOffer>> _offers = new();
-    private readonly HashSet<Negotiation> _settled = new();
+    private readonly Dictionary<Student, DebtStatusChangedHandler> _debtWatchers = new();
     private readonly HashSet<string> _usedStudentNames = new();
     private int _nextDiplomatId = 1;
 
@@ -82,8 +84,13 @@ public class GameSession
         starter.InventExcuse("Розклад змінили без попередження", ExcuseType.Bureaucracy, 55);
         Department.HireDiplomat(starter);
 
+        DeanOffice.PatienceExhausted += OnPatienceExhausted;
+        starter.Promoted += OnDiplomatPromoted;
+
         StartDay();
     }
+
+    public event Action<string>? Notified;
 
     public CrisisDiplomacyDepartment Department { get; }
 
@@ -153,6 +160,7 @@ public class GameSession
         }
 
         Department.AcceptClient(student);
+        WatchClient(student);
         _queue.Remove(student);
         Money += ClientAdvance;
         ActionsLeft--;
@@ -172,6 +180,7 @@ public class GameSession
         }
 
         Department.HireDiplomat(candidate.Diplomat);
+        candidate.Diplomat.Promoted += OnDiplomatPromoted;
         _market.Remove(candidate);
         Money -= candidate.Cost;
         ActionsLeft--;
@@ -239,10 +248,10 @@ public class GameSession
         catch
         {
             negotiation.Cancel();
-            _settled.Add(negotiation);
             throw;
         }
 
+        negotiation.Finished += OnNegotiationFinished;
         ActionsLeft--;
         return negotiation;
     }
@@ -250,15 +259,12 @@ public class GameSession
     public bool PlayRound(Negotiation negotiation, Excuse excuse)
     {
         EnsureNotOver();
-        bool convinced = negotiation.PresentExcuse(excuse);
-        Settle(negotiation);
-        return convinced;
+        return negotiation.PresentExcuse(excuse);
     }
 
     public void Abandon(Negotiation negotiation)
     {
         negotiation.Cancel();
-        _settled.Add(negotiation);
         ChangeReputation(-ReputationForAbandon);
     }
 
@@ -286,7 +292,7 @@ public class GameSession
         foreach (Negotiation negotiation in Department.Where(n => n.IsActive).ToList())
         {
             Abandon(negotiation);
-            _log.Add($"Переговори #{negotiation.Id} не завершено до кінця дня — скасовано (−{ReputationForAbandon} репутації).");
+            Notify($"Переговори #{negotiation.Id} не завершено до кінця дня — скасовано (−{ReputationForAbandon} репутації).");
         }
 
         foreach (Student client in Department.Clients.ToList())
@@ -298,10 +304,6 @@ public class GameSession
                 {
                     int score = _random.Next(AcademicDebt.PassingScore, AcademicDebt.MaxScore + 1);
                     client.CloseDebt(debt.Subject, score);
-                    DebtsClosed++;
-                    Money += SelfCloseBonus;
-                    ChangeReputation(ReputationForSelfClose);
-                    _log.Add($"{client.GetFullName()} закрив(ла) «{debt.Subject}» з оцінкою {score} (+{SelfCloseBonus} грн).");
                 }
             }
         }
@@ -313,23 +315,25 @@ public class GameSession
             if (client.GetOpenDebts().Any(d => d.IsOverdue(Today)))
             {
                 Department.ReleaseClient(client);
+                UnwatchClient(client);
                 DeanOffice.UnregisterStudent(client);
                 StudentsExpelled++;
                 ChangeReputation(-ReputationForExpelled);
-                _log.Add($"{client.GetFullName()} ВІДРАХОВАНО: дедлайн минув (−{ReputationForExpelled} репутації).");
+                Notify($"{client.GetFullName()} ВІДРАХОВАНО: дедлайн минув (−{ReputationForExpelled} репутації).");
             }
             else if (client.OpenDebtsCount == 0)
             {
                 Department.ReleaseClient(client);
+                UnwatchClient(client);
                 StudentsSaved++;
                 ChangeReputation(ReputationForSaved);
-                _log.Add($"{client.GetFullName()} закрив(ла) сесію і дякує департаменту (+{ReputationForSaved} репутації).");
+                Notify($"{client.GetFullName()} закрив(ла) сесію і дякує департаменту (+{ReputationForSaved} репутації).");
             }
         }
 
         int salaries = DailySalaries;
         Money -= salaries;
-        _log.Add($"Зарплати дипломатам: −{salaries} грн.");
+        Notify($"Зарплати дипломатам: −{salaries} грн.");
 
         DeanOffice.RecoverPatience(PatienceRecoveryPerDay);
 
@@ -356,7 +360,7 @@ public class GameSession
         if (strictness != DeanOffice.Strictness)
         {
             DeanOffice.Strictness = strictness;
-            _log.Add($"Сесія в розпалі: суворість деканату зросла до {strictness}.");
+            Notify($"Сесія в розпалі: суворість деканату зросла до {strictness}.");
         }
 
         StartDay();
@@ -429,25 +433,80 @@ public class GameSession
         return new HireCandidate(diplomat, HireCostOf(rank) + charisma * 2);
     }
 
-    private void Settle(Negotiation negotiation)
+    private void OnNegotiationFinished(object? sender, EventArgs e)
     {
-        if (_settled.Contains(negotiation) || !negotiation.IsFinished)
+        if (sender is not Negotiation negotiation)
         {
             return;
         }
 
-        _settled.Add(negotiation);
+        negotiation.Finished -= OnNegotiationFinished;
+
         if (negotiation.Status == NegotiationStatus.Succeeded)
         {
             NegotiationsWon++;
             Money += FeePerSeverity * negotiation.GetTotalSeverity();
             ChangeReputation(ReputationForWin);
         }
-        else
+        else if (negotiation.Status == NegotiationStatus.Failed)
         {
             NegotiationsLost++;
             ChangeReputation(-ReputationForLoss);
         }
+    }
+
+    private void OnPatienceExhausted(object? sender, EventArgs e) =>
+        Notify("Деканат вичерпав терпіння і до завтра переговорів не веде.");
+
+    private void OnDiplomatPromoted(object? sender, DiplomatPromotedEventArgs e)
+    {
+        if (sender is ExcuseDiplomat diplomat)
+        {
+            Notify($"{diplomat.GetFullName()} підвищено: {e.OldRank} → {e.NewRank}, зарплата тепер {SalaryOf(e.NewRank)} грн/день.");
+        }
+    }
+
+    private void WatchClient(Student client)
+    {
+        DebtStatusChangedHandler handler = (debt, oldStatus, newStatus) => OnClientDebtStatusChanged(client, debt, newStatus);
+        _debtWatchers[client] = handler;
+
+        foreach (AcademicDebt debt in client.Debts)
+        {
+            debt.StatusChanged += handler;
+        }
+    }
+
+    private void UnwatchClient(Student client)
+    {
+        if (!_debtWatchers.Remove(client, out DebtStatusChangedHandler? handler))
+        {
+            return;
+        }
+
+        foreach (AcademicDebt debt in client.Debts)
+        {
+            debt.StatusChanged -= handler;
+        }
+    }
+
+    private void OnClientDebtStatusChanged(Student client, AcademicDebt debt, DebtStatus newStatus)
+    {
+        if (newStatus != DebtStatus.Closed)
+        {
+            return;
+        }
+
+        DebtsClosed++;
+        Money += SelfCloseBonus;
+        ChangeReputation(ReputationForSelfClose);
+        Notify($"{client.GetFullName()} закрив(ла) «{debt.Subject}» з оцінкою {debt.Score} (+{SelfCloseBonus} грн).");
+    }
+
+    private void Notify(string message)
+    {
+        _log.Add(message);
+        Notified?.Invoke(message);
     }
 
     public static int FeeFor(Negotiation negotiation) => FeePerSeverity * negotiation.GetTotalSeverity();

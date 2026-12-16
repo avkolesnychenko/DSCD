@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using SessionDiplomacyApp.Delegates;
 using SessionDiplomacyApp.Enums;
 using SessionDiplomacyApp.Interfaces;
 
@@ -43,6 +44,8 @@ public class AcademicDebt : IPrintable, IComparable<AcademicDebt>
 
     public DebtStatus Status { get; private set; }
 
+    public event DebtStatusChangedHandler? StatusChanged;
+
     public int ExtensionsCount { get; private set; }
 
     public int? Score { get; private set; }
@@ -61,14 +64,14 @@ public class AcademicDebt : IPrintable, IComparable<AcademicDebt>
             throw new InvalidOperationException("Щодо цього «хвоста» вже ведуться інші переговори.");
         }
 
-        Status = DebtStatus.UnderNegotiation;
+        ChangeStatus(DebtStatus.UnderNegotiation);
     }
 
     internal void ReleaseFromNegotiation()
     {
         if (Status == DebtStatus.UnderNegotiation)
         {
-            Status = ExtensionsCount > 0 ? DebtStatus.Extended : DebtStatus.Open;
+            ChangeStatus(ExtensionsCount > 0 ? DebtStatus.Extended : DebtStatus.Open);
         }
     }
 
@@ -92,7 +95,7 @@ public class AcademicDebt : IPrintable, IComparable<AcademicDebt>
 
         Deadline = Deadline.AddDays(days);
         ExtensionsCount++;
-        Status = DebtStatus.Extended;
+        ChangeStatus(DebtStatus.Extended);
     }
 
     internal void Close(int score)
@@ -114,7 +117,7 @@ public class AcademicDebt : IPrintable, IComparable<AcademicDebt>
         }
 
         Score = score;
-        Status = DebtStatus.Closed;
+        ChangeStatus(DebtStatus.Closed);
     }
 
     public bool IsOverdue(DateTime onDate) => Status != DebtStatus.Closed && onDate.Date > Deadline;
@@ -158,4 +161,15 @@ public class AcademicDebt : IPrintable, IComparable<AcademicDebt>
     }
 
     public override string ToString() => PrintToDisplay();
+
+    private void ChangeStatus(DebtStatus newStatus)
+    {
+        DebtStatus oldStatus = Status;
+        Status = newStatus;
+
+        if (oldStatus != newStatus)
+        {
+            StatusChanged?.Invoke(this, oldStatus, newStatus);
+        }
+    }
 }

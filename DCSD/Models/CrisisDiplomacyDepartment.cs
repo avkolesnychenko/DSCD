@@ -118,7 +118,13 @@ public class CrisisDiplomacyDepartment : IPrintable, IEnumerable<Negotiation>
     public Negotiation? FindNegotiation(int id) => _negotiations.FirstOrDefault(n => n.Id == id);
 
     public List<Negotiation> GetNegotiationsByStatus(NegotiationStatus status) =>
-        _negotiations.Where(n => n.Status == status).ToList();
+        FindNegotiations(n => n.Status == status);
+
+    public List<Negotiation> FindNegotiations(Predicate<Negotiation> match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        return _negotiations.FindAll(match);
+    }
 
     public double GetSuccessRate()
     {
@@ -135,7 +141,15 @@ public class CrisisDiplomacyDepartment : IPrintable, IEnumerable<Negotiation>
     public ExcuseDiplomat? FindBestDiplomat() => _diplomats.Max(ExcuseDiplomat.EffectivenessComparer);
 
     public List<ExcuseDiplomat> GetDiplomatRanking() =>
-        _diplomats.OrderByDescending(d => d, ExcuseDiplomat.EffectivenessComparer).ToList();
+        GetDiplomatRanking((x, y) => ExcuseDiplomat.EffectivenessComparer.Compare(y, x));
+
+    public List<ExcuseDiplomat> GetDiplomatRanking(Comparison<ExcuseDiplomat> comparison)
+    {
+        ArgumentNullException.ThrowIfNull(comparison);
+        List<ExcuseDiplomat> ranking = new(_diplomats);
+        ranking.Sort(comparison);
+        return ranking;
+    }
 
     public IEnumerator<Negotiation> GetEnumerator() => _negotiations.GetEnumerator();
 

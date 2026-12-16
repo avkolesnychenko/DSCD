@@ -99,8 +99,13 @@ public class Student : Person
         return true;
     }
 
-    public List<AcademicDebt> GetOpenDebts() =>
-        _debts.Where(d => d.Status != DebtStatus.Closed).Order().ToList();
+    public List<AcademicDebt> GetOpenDebts() => FindDebts(d => d.Status != DebtStatus.Closed);
+
+    public List<AcademicDebt> FindDebts(Func<AcademicDebt, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return _debts.Where(predicate).Order().ToList();
+    }
 
     public bool OwnsDebt(AcademicDebt debt) => _debts.Contains(debt);
 

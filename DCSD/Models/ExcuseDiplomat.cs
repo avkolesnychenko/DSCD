@@ -1,4 +1,5 @@
 ﻿using SessionDiplomacyApp.Enums;
+using SessionDiplomacyApp.Events;
 using SessionDiplomacyApp.Interfaces;
 
 namespace SessionDiplomacyApp.Models;
@@ -93,7 +94,13 @@ public class ExcuseDiplomat : Person
         return excuse is not null && _excuses.Remove(excuse);
     }
 
-    public Excuse? GetBestExcuse() => _excuses.Where(e => !e.IsWornOut).Max();
+    public Excuse? GetBestExcuse() => FindExcuses(e => !e.IsWornOut).Max();
+
+    public List<Excuse> FindExcuses(Predicate<Excuse> match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        return _excuses.FindAll(match);
+    }
 
     public bool OwnsExcuse(Excuse excuse) => _excuses.Contains(excuse);
 
@@ -108,6 +115,8 @@ public class ExcuseDiplomat : Person
 
         return base.CalculatePersuasionPower(excuse);
     }
+
+    public event EventHandler<DiplomatPromotedEventArgs>? Promoted;
 
     public void RegisterSuccess()
     {
@@ -128,8 +137,10 @@ public class ExcuseDiplomat : Person
                 $"Для підвищення потрібно {SuccessesRequiredForPromotion} успіхів, є {_successesSinceLastPromotion}.");
         }
 
+        DiplomatRank oldRank = Rank;
         Rank++;
         _successesSinceLastPromotion = 0;
+        Promoted?.Invoke(this, new DiplomatPromotedEventArgs(oldRank, Rank));
     }
 
     public override string GetStatus()
